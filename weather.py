@@ -114,8 +114,33 @@ def geocode(location: str, address: str) -> dict | None:
     return None
 
 
+WIND_DIRS_HE = (
+    "צפון",
+    "צפון-מזרח",
+    "מזרח",
+    "דרום-מזרח",
+    "דרום",
+    "דרום-מערב",
+    "מערב",
+    "צפון-מערב",
+)
+
+
 def weather_label(code: int) -> str:
     return WEATHER_HE.get(int(code), "מזג אוויר משתנה")
+
+
+def wind_dir_he(deg) -> str | None:
+    if deg is None:
+        return None
+    idx = int((float(deg) % 360) / 45 + 0.5) % 8
+    return WIND_DIRS_HE[idx]
+
+
+def _round_or_none(series: list, idx: int) -> int | None:
+    if idx >= len(series) or series[idx] is None:
+        return None
+    return round(float(series[idx]))
 
 
 def _parse_game_at(at: str) -> datetime | None:
@@ -135,7 +160,7 @@ def forecast_for(lat: float, lon: float, game_at: datetime) -> dict | None:
     params = {
         "latitude": f"{lat:.4f}",
         "longitude": f"{lon:.4f}",
-        "hourly": "precipitation_probability,weather_code,temperature_2m",
+        "hourly": "precipitation_probability,weather_code,temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
         "forecast_days": "8",
         "timezone": "Asia/Jerusalem",
     }
@@ -146,33 +171,57 @@ def forecast_for(lat: float, lon: float, game_at: datetime) -> dict | None:
     rains = hourly.get("precipitation_probability") or []
     codes = hourly.get("weather_code") or []
     temps = hourly.get("temperature_2m") or []
+    hums = hourly.get("relative_humidity_2m") or []
+    winds = hourly.get("wind_speed_10m") or []
+    dirs = hourly.get("wind_direction_10m") or []
+    gusts = hourly.get("wind_gusts_10m") or []
     kick = game_at.replace(minute=0, second=0, microsecond=0)
     hours = [kick + timedelta(hours=offset) for offset in (0, 1, 2)]
     keys = {h.strftime("%Y-%m-%dT%H:00") for h in hours}
     kick_key = kick.strftime("%Y-%m-%dT%H:00")
     rain_vals = []
+    wind_vals = []
+    gust_vals = []
     code = None
     temp = None
+    humidity = None
+    wind_deg = None
     for idx, stamp in enumerate(times):
         if stamp not in keys:
             continue
         if idx < len(rains) and rains[idx] is not None:
             rain_vals.append(int(rains[idx]))
+        wind = _round_or_none(winds, idx)
+        if wind is not None:
+            wind_vals.append(wind)
+        gust = _round_or_none(gusts, idx)
+        if gust is not None:
+            gust_vals.append(gust)
         if stamp == kick_key:
             if idx < len(codes) and codes[idx] is not None:
                 code = int(codes[idx])
-            if idx < len(temps) and temps[idx] is not None:
-                temp = round(float(temps[idx]))
+            temp = _round_or_none(temps, idx)
+            humidity = _round_or_none(hums, idx)
+            if idx < len(dirs) and dirs[idx] is not None:
+                wind_deg = float(dirs[idx])
     if not rain_vals and code is None:
         return None
     rain = max(rain_vals) if rain_vals else 0
     if code is None:
         code = 2
+    wind = max(wind_vals) if wind_vals else None
+    gust = max(gust_vals) if gust_vals else None
+    if gust is not None and wind is not None and gust <= wind:
+        gust = None
     return {
         "rain": rain,
         "code": code,
         "label": weather_label(code),
         "temp": temp,
+        "humidity": humidity,
+        "wind": wind,
+        "wind_gust": gust,
+        "wind_dir": wind_dir_he(wind_deg),
     }
 
 
@@ -180,7 +229,7 @@ def court_weather(location: str, address: str, at: str) -> dict:
     game_at = _parse_game_at(at)
     if not game_at:
         return {"ok": False, "message": "אין שעת משחק לתחזית."}
-    key = f"{location}|{address}|{game_at.strftime('%Y-%m-%dT%H')}"
+    key = f"v2|{location}|{address}|{game_at.strftime('%Y-%m-%dT%H')}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -200,5 +249,9 @@ def court_weather(location: str, address: str, at: str) -> dict:
         "label": fc["label"],
         "code": fc["code"],
         "temp": fc["temp"],
+        "humidity": fc.get("humidity"),
+        "wind": fc.get("wind"),
+        "wind_gust": fc.get("wind_gust"),
+        "wind_dir": fc.get("wind_dir"),
     }
     return _cache_set(key, payload)

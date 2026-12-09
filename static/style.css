@@ -1930,6 +1930,16 @@ dialog:not([open]) {
   font-weight: 800;
 }
 
+.match-weather-stats {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 6px 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
 .match-day-count {
   margin: 0 0 16px;
   padding: 14px 12px;

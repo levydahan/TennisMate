@@ -1014,15 +1014,28 @@ function renderMatchWeatherSlot(game) {
   return `<div id="matchWeather" class="match-weather" aria-live="polite">טוען תחזית…</div>`;
 }
 
+function windLine(data) {
+  if (data.wind == null && !data.wind_dir) return "";
+  const bits = [];
+  if (data.wind != null) bits.push(`${esc(String(data.wind))} קמ״ש`);
+  if (data.wind_gust != null) bits.push(`משבים ${esc(String(data.wind_gust))}`);
+  if (data.wind_dir) bits.push(esc(data.wind_dir));
+  return `<span>רוח ${bits.join(" · ")}</span>`;
+}
+
 function paintMatchWeather(data) {
   const wet = Number(data.rain) >= 50;
   const icon = weatherIcon(data.code, data.rain);
   const temp = data.temp == null ? "" : ` · ${esc(String(data.temp))}°`;
+  const humidity = data.humidity == null ? "" : `<span>לחות ${esc(String(data.humidity))}%</span>`;
+  const wind = windLine(data);
+  const extras = [wind, humidity].filter(Boolean).join("");
   const html = `
     <div id="matchWeather" class="match-weather${wet ? " is-wet" : ""}" aria-live="polite">
       <p class="match-weather-title">תחזית למגרש</p>
       <p class="match-weather-main">${icon} ${esc(data.label)}${temp}</p>
       <p class="match-weather-rain">סיכוי לגשם ${esc(String(data.rain))}%</p>
+      ${extras ? `<p class="match-weather-stats">${extras}</p>` : ""}
     </div>
   `;
   return html;
