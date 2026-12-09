@@ -32,6 +32,8 @@ from reminders import (
 )
 from schedule import (
     DAYS_HE,
+    DEFAULT_COURT_LOCATION,
+    DEFAULT_COURT_NAV,
     FIELD_COST_NIS,
     GAME_END_TIME,
     GAME_TIME,
@@ -491,33 +493,21 @@ def game_field_cost(settings: GameSettings | None) -> int:
     return FIELD_COST_NIS
 
 
-def inherited_court(settings: GameSettings | None) -> GameSettings | None:
-    """Use this week's court, or the latest same-slot court that has a place."""
-    if not settings:
-        return None
-    if (settings.location or "").strip() or (settings.nav_address or "").strip():
-        return settings
-    prev = (
-        GameSettings.query.filter(GameSettings.slot == settings.slot)
-        .order_by(GameSettings.week_key.desc())
-        .all()
+def stored_court_text(value: str | None) -> str | None:
+    text = (value or "").strip()
+    return text or None
+
+
+def game_location(settings: GameSettings | None) -> str:
+    return stored_court_text(getattr(settings, "location", None)) or DEFAULT_COURT_LOCATION
+
+
+def game_nav_address(settings: GameSettings | None) -> str:
+    return (
+        stored_court_text(getattr(settings, "nav_address", None))
+        or stored_court_text(getattr(settings, "location", None))
+        or DEFAULT_COURT_NAV
     )
-    for row in prev:
-        if (row.location or "").strip() or (row.nav_address or "").strip():
-            return row
-    return settings
-
-
-def game_location(settings: GameSettings | None) -> str | None:
-    src = inherited_court(settings)
-    loc = (getattr(src, "location", None) or "").strip()
-    return loc or None
-
-
-def game_nav_address(settings: GameSettings | None) -> str | None:
-    src = inherited_court(settings)
-    addr = (getattr(src, "nav_address", None) or "").strip()
-    return addr or None
 
 
 def load_game_overrides() -> dict:
@@ -746,6 +736,8 @@ def players_payload(
         "field_cost": cost,
         "location": game_location(settings),
         "nav_address": game_nav_address(settings),
+        "location_override": bool(stored_court_text(getattr(settings, "location", None))),
+        "nav_override": bool(stored_court_text(getattr(settings, "nav_address", None))),
         "booker_id": booker_id,
         "booker_name": booker_name,
         "teams": teams,
@@ -2065,11 +2057,9 @@ def web_manifest():
 def weather_forecast():
     if not current_user():
         return jsonify({"ok": False, "message": "יש להתחבר"}), 401
-    payload = court_weather(
-        request.args.get("location") or "",
-        request.args.get("address") or "",
-        request.args.get("at") or "",
-    )
+    location = (request.args.get("location") or "").strip() or DEFAULT_COURT_LOCATION
+    address = (request.args.get("address") or "").strip() or location
+    payload = court_weather(location, address, request.args.get("at") or "")
     return jsonify(payload)
 
 

@@ -805,7 +805,40 @@ class JoinAndWaitlistTests(unittest.TestCase):
             current = self._game(data, "sunday")
             self.assertEqual(current["week_key"], "2026-09-06")
             self.assertEqual(current["field_cost"], 60)
-            self.assertIsNone(current.get("nav_address"))
+            self.assertEqual(current["location"], "באר יעקב")
+            self.assertEqual(current["nav_address"], "באר יעקב")
+            self.assertFalse(current.get("location_override"))
+            self.assertFalse(current.get("nav_override"))
+
+    def test_court_defaults_to_beer_yaakov_unless_changed(self):
+        frozen = datetime(2026, 8, 27, 22, 0, tzinfo=TZ)
+        with patch("schedule.now_il", return_value=frozen), patch("app.now_il", return_value=frozen):
+            with app.app_context():
+                db.session.add(GameSettings(
+                    slot="sunday",
+                    week_key="2026-08-23",
+                    location="פארק הירקון",
+                    nav_address="נמל תל אביב",
+                ))
+                db.session.commit()
+            sunday = self._game(self.client.get("/api/state").get_json(), "sunday")
+            self.assertEqual(sunday["location"], "באר יעקב")
+            self.assertEqual(sunday["nav_address"], "באר יעקב")
+            self.assertFalse(sunday.get("location_override"))
+            self._login_admin()
+            updated = self.client.post("/api/admin/game-settings", json={
+                "slot": "sunday",
+                "location": "הוד השרון",
+                "nav_address": "סוקולוב",
+            })
+            sunday = self._game(updated.get_json(), "sunday")
+            self.assertEqual(sunday["location"], "הוד השרון")
+            self.assertEqual(sunday["nav_address"], "סוקולוב")
+            self.assertTrue(sunday.get("location_override"))
+            reset = self.client.post("/api/admin/game-settings", json={"slot": "sunday", "reset": True})
+            sunday = self._game(reset.get_json(), "sunday")
+            self.assertEqual(sunday["location"], "באר יעקב")
+            self.assertFalse(sunday.get("location_override"))
 
 
 if __name__ == "__main__":

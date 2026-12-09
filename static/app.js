@@ -451,14 +451,14 @@ function renderAdminDate(game) {
   if (!state.is_admin) return "";
   const dateVal = game.game_date || (game.game_at || "").slice(0, 10);
   const timeVal = game.game_time || (game.game_at || "").slice(11, 16) || "20:00";
-  const location = game.location || "";
-  const nav = game.nav_address || "";
+  const location = game.location_override ? (game.location || "") : "";
+  const nav = game.nav_override ? (game.nav_address || "") : "";
   const cost = fieldCost(game);
   const hasOverride = Boolean(
     game.date_override
     || game.time_override
-    || location
-    || nav
+    || game.location_override
+    || game.nav_override
     || (game.field_cost != null && Number(game.field_cost) !== 60)
   );
   const reset = hasOverride
@@ -474,10 +474,10 @@ function renderAdminDate(game) {
         <input type="time" name="time" value="${esc(timeVal)}" required />
       </label>
       <label>מיקום לתצוגה
-        <input type="text" name="location" maxlength="120" placeholder="למשל פארק הירקון" value="${esc(location)}" />
+        <input type="text" name="location" maxlength="120" placeholder="באר יעקב" value="${esc(location)}" />
       </label>
       <label>כתובת לניווט ב־Waze
-        <input type="text" name="nav_address" maxlength="200" placeholder="רחוב, עיר" value="${esc(nav)}" />
+        <input type="text" name="nav_address" maxlength="200" placeholder="באר יעקב" value="${esc(nav)}" />
       </label>
       <label>מחיר המגרש (₪)
         <input type="number" name="field_cost" min="1" max="999" step="1" value="${esc(String(cost))}" required />
@@ -993,19 +993,12 @@ function weatherIcon(code, rain) {
   return "☀️";
 }
 
+const DEFAULT_COURT = "באר יעקב";
+
 function courtPlace(game) {
-  const fromGame = {
-    location: (game && game.location) || "",
-    address: (game && game.nav_address) || "",
-  };
-  if (fromGame.location.trim() || fromGame.address.trim()) return fromGame;
-  const pool = [...(state.games || []), ...(state.past_games || [])];
-  for (const other of pool) {
-    const location = (other.location || "").trim();
-    const address = (other.nav_address || "").trim();
-    if (location || address) return { location, address };
-  }
-  return fromGame;
+  const location = ((game && game.location) || "").trim() || DEFAULT_COURT;
+  const address = ((game && game.nav_address) || "").trim() || location;
+  return { location, address };
 }
 
 function weatherKey(game) {
