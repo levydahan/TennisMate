@@ -676,6 +676,10 @@ class JoinAndWaitlistTests(unittest.TestCase):
                 headers={"X-Cron-Secret": "test-cron-secret"},
             )
             self.assertEqual(header.status_code, 200, header.get_json())
+            self.assertIn("enroll_open", header.get_json())
+            self.assertIn("hour_before", header.get_json())
+            self.assertIn("draw", header.get_json())
+            self.assertIn("court_book", header.get_json())
         finally:
             if old_render is None:
                 os.environ.pop("RENDER", None)

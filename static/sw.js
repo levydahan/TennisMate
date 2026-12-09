@@ -11,7 +11,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let payload = { title: "תזכורת תשלום · טניסמייט", body: "יש לשלם על המגרש." };
+  let payload = { title: "טניסמייט", body: "יש עדכון חדש." };
   try {
     if (event.data) payload = { ...payload, ...event.data.json() };
   } catch (_err) {

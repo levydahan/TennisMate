@@ -18,14 +18,17 @@ from players import FIXED_PLAYERS, canonical_player, normalize_name
 from reminders import (
     build_court_book_message,
     build_draw_message,
+    build_enroll_open_message,
     build_hour_before_message,
     build_pay_message,
     court_book_is_due,
     court_book_week_key,
     draw_is_due,
+    enroll_open_is_due,
     hour_before_is_due,
     next_court_book_at,
     next_draw_at,
+    next_enroll_open_at,
     next_hour_before_at,
     next_pay_reminder_at,
     reminder_is_due,
@@ -225,6 +228,19 @@ class DrawLog(db.Model):
 
     __table_args__ = (
         db.UniqueConstraint("slot", "week_key", name="uq_draw_slot_week"),
+    )
+
+
+class EnrollOpenLog(db.Model):
+    __tablename__ = "enroll_open_logs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    slot = db.Column(db.String(20), nullable=False)
+    week_key = db.Column(db.String(16), nullable=False)
+    sent_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        db.UniqueConstraint("slot", "week_key", name="uq_enroll_open_slot_week"),
     )
 
 
@@ -1249,7 +1265,19 @@ def run_hour_before_reminders(force: bool = False) -> dict:
     if already and not force:
         return {"ok": True, "sent": [], "skipped": [{"slot": slot, "reason": "already_sent"}]}
     time_he = datetime.fromisoformat(state["game_at"]).astimezone(TZ).strftime("%H:%M")
-    message = build_hour_before_message(state["label_he"], time_he)
+    temp = None
+    try:
+        settings = get_settings(slot, state["week_key"])
+        wx = court_weather(
+            game_location(settings),
+            game_nav_address(settings),
+            state.get("game_at") or "",
+        )
+        if wx.get("ok") and wx.get("temp") is not None:
+            temp = int(wx["temp"])
+    except Exception:
+        temp = None
+    message = build_hour_before_message(state["label_he"], time_he, temp=temp)
     pushed = dispatch_web_push(message)
     if not already:
         db.session.add(HourBeforeLog(slot=slot, week_key=state["week_key"]))
@@ -1341,6 +1369,35 @@ def run_draw_reminders(force: bool = False) -> dict:
     return {"ok": True, "sent": sent, "skipped": skipped}
 
 
+def run_enroll_open_reminders(force: bool = False) -> dict:
+    now = now_il()
+    sent = []
+    skipped = []
+    overrides = load_date_overrides()
+    times = load_time_overrides()
+    for slot in ("sunday", "wednesday"):
+        state = get_slot_state(slot, now, overrides, times)
+        if not enroll_open_is_due(state, now, force=force):
+            skipped.append({"slot": slot, "reason": "not_due"})
+            continue
+        already = EnrollOpenLog.query.filter_by(slot=slot, week_key=state["week_key"]).first()
+        if already and not force:
+            skipped.append({"slot": slot, "reason": "already_sent"})
+            continue
+        message = build_enroll_open_message(state["label_he"])
+        pushed = dispatch_web_push(message)
+        if not already:
+            db.session.add(EnrollOpenLog(slot=slot, week_key=state["week_key"]))
+            db.session.commit()
+        sent.append({
+            **message,
+            "slot": slot,
+            "week_key": state["week_key"],
+            "pushed": pushed,
+        })
+    return {"ok": True, "sent": sent, "skipped": skipped}
+
+
 def public_state() -> dict:
     me = current_user()
     debt = unpaid_debt(me)
@@ -1371,6 +1428,7 @@ def public_state() -> dict:
     nxt = next_pay_reminder_at(date_overrides=overrides, time_overrides=times)
     hour_before = next_hour_before_at(date_overrides=overrides, time_overrides=times)
     court_book = next_court_book_at()
+    enroll_open = next_enroll_open_at(date_overrides=overrides, time_overrides=times)
     draw_at = next_draw_at(date_overrides=overrides, time_overrides=times)
     match_at = todays_match_game_at(date_overrides=overrides, time_overrides=times)
     upcoming = next_game_at(date_overrides=overrides, time_overrides=times)
@@ -1398,6 +1456,8 @@ def public_state() -> dict:
         "hour_before_at_he": format_dt_he(hour_before),
         "court_book_at": court_book.isoformat(),
         "court_book_at_he": format_dt_he(court_book),
+        "enroll_open_at": enroll_open.isoformat(),
+        "enroll_open_at_he": format_dt_he(enroll_open),
         "draw_at": draw_at.isoformat(),
         "draw_at_he": format_dt_he(draw_at),
         "is_match_day": is_match_day(date_overrides=overrides, time_overrides=times),
@@ -2147,15 +2207,29 @@ def cron_pay_reminder():
     hour = run_hour_before_reminders(force=False)
     court = run_court_book_reminders(force=False)
     draw = run_draw_reminders(force=False)
-    sent = list(hour.get("sent") or []) + list(pay.get("sent") or []) + list(court.get("sent") or []) + list(draw.get("sent") or [])
+    enroll = run_enroll_open_reminders(force=False)
+    sent = (
+        list(hour.get("sent") or [])
+        + list(pay.get("sent") or [])
+        + list(court.get("sent") or [])
+        + list(draw.get("sent") or [])
+        + list(enroll.get("sent") or [])
+    )
     result = {
         "ok": True,
         "sent": sent,
-        "skipped": list(hour.get("skipped") or []) + list(pay.get("skipped") or []) + list(court.get("skipped") or []) + list(draw.get("skipped") or []),
+        "skipped": (
+            list(hour.get("skipped") or [])
+            + list(pay.get("skipped") or [])
+            + list(court.get("skipped") or [])
+            + list(draw.get("skipped") or [])
+            + list(enroll.get("skipped") or [])
+        ),
         "hour_before": hour,
         "pay": pay,
         "court_book": court,
         "draw": draw,
+        "enroll_open": enroll,
     }
     if sent:
         result["message"] = sent[0]["body"]

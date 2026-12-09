@@ -8,6 +8,8 @@ on:
     - cron: "0 8,9 * * 4"
     # Game-day draw at 12:00 Israel: 09:00 UTC (IDT) / 10:00 UTC (IST), Sunday/Wednesday.
     - cron: "0 9,10 * * 0,3"
+    # Enrollment open 21:30 Israel: Monday (Wednesday game) and Thursday (Sunday game).
+    - cron: "30 18,19 * * 1,4"
   workflow_dispatch:
 
 jobs:

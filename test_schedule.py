@@ -226,6 +226,29 @@ class MatchDayTests(unittest.TestCase):
         self.assertFalse(hour_before_is_due(sunday_2000))
         self.assertFalse(hour_before_is_due(friday))
 
+    def test_enroll_open_window_for_each_game(self):
+        from reminders import enroll_open_is_due, next_enroll_open_at
+        sunday = get_slot_state("sunday", datetime(2026, 8, 27, 21, 30, tzinfo=TZ))
+        self.assertTrue(enroll_open_is_due(sunday, datetime(2026, 8, 27, 21, 30, tzinfo=TZ)))
+        self.assertFalse(enroll_open_is_due(sunday, datetime(2026, 8, 27, 21, 29, tzinfo=TZ)))
+        self.assertFalse(enroll_open_is_due(sunday, datetime(2026, 8, 27, 22, 31, tzinfo=TZ)))
+        wednesday = get_slot_state("wednesday", datetime(2026, 8, 24, 21, 30, tzinfo=TZ))
+        self.assertTrue(enroll_open_is_due(wednesday, datetime(2026, 8, 24, 21, 30, tzinfo=TZ)))
+        self.assertFalse(enroll_open_is_due(wednesday, datetime(2026, 8, 30, 21, 30, tzinfo=TZ)))
+        nxt = next_enroll_open_at(datetime(2026, 8, 26, 20, 0, tzinfo=TZ))
+        self.assertEqual(nxt, datetime(2026, 8, 27, 21, 30, tzinfo=TZ))
+
+    def test_hour_before_message_adds_water_and_warm_clothes_when_cold(self):
+        from reminders import build_hour_before_message
+        cold = build_hour_before_message("יום רביעי", "20:00", temp=11)
+        self.assertIn("קחו מים ובגדים חמים", cold["body"])
+        self.assertIn("הירשמו אם עוד לא", cold["body"])
+        warm = build_hour_before_message("יום ראשון", "20:00", temp=22)
+        self.assertIn("קחו מים.", warm["body"])
+        self.assertNotIn("בגדים חמים", warm["body"])
+        unknown = build_hour_before_message("יום ראשון", "20:00", temp=None)
+        self.assertIn("קחו מים, ואם קר קחו בגדים חמים", unknown["body"])
+
 
 class DateOverrideTests(unittest.TestCase):
     def test_moved_sunday_keeps_week_key_and_relabels(self):
