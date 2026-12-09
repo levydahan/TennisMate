@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from pairing import explain_pairs
+from weather import court_weather
 from players import FIXED_PLAYERS, canonical_player, normalize_name
 from reminders import (
     build_court_book_message,
@@ -2039,6 +2040,18 @@ def web_manifest():
     response.headers["Content-Type"] = "application/manifest+json; charset=utf-8"
     response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+@app.get("/api/weather")
+def weather_forecast():
+    if not current_user():
+        return jsonify({"ok": False, "message": "יש להתחבר"}), 401
+    payload = court_weather(
+        request.args.get("location") or "",
+        request.args.get("address") or "",
+        request.args.get("at") or "",
+    )
+    return jsonify(payload)
 
 
 @app.post("/api/push/subscribe")

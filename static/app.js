@@ -981,6 +981,73 @@ async function onAvatarPicked(e) {
   }
 }
 
+function weatherIcon(code, rain) {
+  const n = Number(code);
+  if (n >= 95) return "⛈️";
+  if (n >= 80 || rain >= 50) return "🌧️";
+  if (n >= 71) return "🌨️";
+  if (n >= 51) return "🌦️";
+  if (n >= 45) return "🌫️";
+  if (n >= 3) return "☁️";
+  if (n >= 1) return "⛅";
+  return "☀️";
+}
+
+function weatherKey(game) {
+  return `${game.location || ""}|${game.nav_address || ""}|${String(game.game_at || "").slice(0, 13)}`;
+}
+
+const weatherMemo = new Map();
+
+function renderMatchWeatherSlot(game) {
+  if (!(game.location || game.nav_address)) return "";
+  const cached = weatherMemo.get(weatherKey(game));
+  if (cached) return cached;
+  return `<div id="matchWeather" class="match-weather" aria-live="polite">טוען תחזית…</div>`;
+}
+
+function paintMatchWeather(data) {
+  const wet = Number(data.rain) >= 50;
+  const icon = weatherIcon(data.code, data.rain);
+  const temp = data.temp == null ? "" : ` · ${esc(String(data.temp))}°`;
+  const html = `
+    <div id="matchWeather" class="match-weather${wet ? " is-wet" : ""}" aria-live="polite">
+      <p class="match-weather-title">תחזית למגרש</p>
+      <p class="match-weather-main">${icon} ${esc(data.label)}${temp}</p>
+      <p class="match-weather-rain">סיכוי לגשם ${esc(String(data.rain))}%</p>
+    </div>
+  `;
+  return html;
+}
+
+async function loadMatchWeather(game) {
+  if (!game || !(game.location || game.nav_address)) return;
+  const el = document.getElementById("matchWeather");
+  if (!el) return;
+  const key = weatherKey(game);
+  if (weatherMemo.has(key)) {
+    el.outerHTML = weatherMemo.get(key);
+    return;
+  }
+  const params = new URLSearchParams({
+    location: game.location || "",
+    address: game.nav_address || "",
+    at: game.game_at || "",
+  });
+  try {
+    const data = await api(`/api/weather?${params.toString()}`);
+    if (!data.ok) {
+      el.textContent = data.message || "אין תחזית למגרש.";
+      return;
+    }
+    const html = paintMatchWeather(data);
+    weatherMemo.set(key, html);
+    el.outerHTML = html;
+  } catch (_err) {
+    el.textContent = "לא הצלחנו לטעון תחזית.";
+  }
+}
+
 function renderMatchDay() {
   if (!matchDayViewEl) return;
   const game = matchDayGame();
@@ -1007,6 +1074,7 @@ function renderMatchDay() {
     <article class="game-card match-day-card" data-slot="${game.slot}" data-week-key="${esc(game.week_key || "")}">
       <p class="kicker">יום המשחק</p>
       ${renderGameHead(game, game.is_ended ? "ended" : game.is_past ? "past" : "closed")}
+      ${renderMatchWeatherSlot(game)}
       <p id="matchDayCountdown" class="match-day-count">${esc(matchCountdownText(game))}</p>
       ${renderJoin(game)}
       <div class="match-day-block">
@@ -1030,6 +1098,7 @@ function renderMatchDay() {
       ${renderAdminDate(game)}
     </article>
   `;
+  loadMatchWeather(game);
 }
 
 function renderMatchBanner() {
