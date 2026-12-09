@@ -491,13 +491,32 @@ def game_field_cost(settings: GameSettings | None) -> int:
     return FIELD_COST_NIS
 
 
+def inherited_court(settings: GameSettings | None) -> GameSettings | None:
+    """Use this week's court, or the latest same-slot court that has a place."""
+    if not settings:
+        return None
+    if (settings.location or "").strip() or (settings.nav_address or "").strip():
+        return settings
+    prev = (
+        GameSettings.query.filter(GameSettings.slot == settings.slot)
+        .order_by(GameSettings.week_key.desc())
+        .all()
+    )
+    for row in prev:
+        if (row.location or "").strip() or (row.nav_address or "").strip():
+            return row
+    return settings
+
+
 def game_location(settings: GameSettings | None) -> str | None:
-    loc = (getattr(settings, "location", None) or "").strip()
+    src = inherited_court(settings)
+    loc = (getattr(src, "location", None) or "").strip()
     return loc or None
 
 
 def game_nav_address(settings: GameSettings | None) -> str | None:
-    addr = (getattr(settings, "nav_address", None) or "").strip()
+    src = inherited_court(settings)
+    addr = (getattr(src, "nav_address", None) or "").strip()
     return addr or None
 
 

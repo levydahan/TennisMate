@@ -993,14 +993,29 @@ function weatherIcon(code, rain) {
   return "☀️";
 }
 
+function courtPlace(game) {
+  const fromGame = {
+    location: (game && game.location) || "",
+    address: (game && game.nav_address) || "",
+  };
+  if (fromGame.location.trim() || fromGame.address.trim()) return fromGame;
+  const pool = [...(state.games || []), ...(state.past_games || [])];
+  for (const other of pool) {
+    const location = (other.location || "").trim();
+    const address = (other.nav_address || "").trim();
+    if (location || address) return { location, address };
+  }
+  return fromGame;
+}
+
 function weatherKey(game) {
-  return `${game.location || ""}|${game.nav_address || ""}|${String(game.game_at || "").slice(0, 13)}`;
+  const place = courtPlace(game);
+  return `${place.location}|${place.address}|${String(game && game.game_at || "").slice(0, 13)}`;
 }
 
 const weatherMemo = new Map();
 
 function renderMatchWeatherSlot(game) {
-  if (!(game.location || game.nav_address)) return "";
   const cached = weatherMemo.get(weatherKey(game));
   if (cached) return cached;
   return `<div id="matchWeather" class="match-weather" aria-live="polite">טוען תחזית…</div>`;
@@ -1021,17 +1036,22 @@ function paintMatchWeather(data) {
 }
 
 async function loadMatchWeather(game) {
-  if (!game || !(game.location || game.nav_address)) return;
+  if (!game) return;
   const el = document.getElementById("matchWeather");
   if (!el) return;
+  const place = courtPlace(game);
   const key = weatherKey(game);
   if (weatherMemo.has(key)) {
     el.outerHTML = weatherMemo.get(key);
     return;
   }
+  if (!place.location.trim() && !place.address.trim()) {
+    el.textContent = "אין מיקום למגרש, לכן אין תחזית.";
+    return;
+  }
   const params = new URLSearchParams({
-    location: game.location || "",
-    address: game.nav_address || "",
+    location: place.location,
+    address: place.address,
     at: game.game_at || "",
   });
   try {
